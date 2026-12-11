@@ -1,0 +1,20 @@
+{
+  "name": "npc-ai",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "sim:build": "tsc -p tsconfig.sim.json",
+    "sim:check": "npm run sim:build && node dist-sim/sim/check.js",
+    "sim:demo": "npm run sim:build && node dist-sim/sim/demo.js"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.0"
+  }
+}

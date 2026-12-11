@@ -1,0 +1,28 @@
+:root {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  color: #e5e7eb;
+  background: #111317;
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  padding: 1.5rem;
+}
+
+#app {
+  max-width: 120ch;
+}
+
+h1 {
+  font-size: 1.25rem;
+}
+
+p {
+  color: #9ca3af;
+}
+
+pre {
+  overflow-x: auto;
+  line-height: 1.4;
+}

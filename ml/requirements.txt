@@ -1,0 +1,5 @@
+numpy>=1.24,<3
+xgboost>=2.0
+onnx>=1.14
+onnxmltools>=1.15
+onnxruntime>=1.16
