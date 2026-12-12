@@ -70,7 +70,7 @@ function moveEntity(entity: Vec2, direction: DirectionIndex, speed: number, conf
   entity.y = clamp(entity.y + delta.dy * speed, 0, config.height);
 }
 
-function stepPlayer(world: World): void {
+function stepPlayer(world: World, rewards: number[]): void {
   const { player, config, rng } = world;
   let target: NPC | undefined;
 
@@ -95,6 +95,7 @@ function stepPlayer(world: World): void {
     const damage = config.attackDamage * rng.float(0.3, 0.7);
     target.health = clamp(target.health - damage, 0, target.maxHealth);
     target.lastDamageTick = world.tick;
+    rewards[target.id] -= config.damageTakenPenaly * damage;
     world.events.push({
       tick: world.tick,
       type: "player-hit",
@@ -121,7 +122,7 @@ export function stepWorld(world: World, actions: readonly number[]): void {
     return;
   }
 
-  stepPlayer(world);
+  stepPlayer(world, rewards);
   const { config, rng, player } = world;
   const gridDiagonal = config.width + config.height;
 
@@ -144,7 +145,7 @@ export function stepWorld(world: World, actions: readonly number[]): void {
         const pay = config.interactPay * (0.5 + npc.trustInPlayer);
         npc.money = clamp(npc.money + pay, 0, config.maxMoney);
         npc.trustInPlayer = clamp01(npc.trustInPlayer + 0.08);
-        rewards[i] += 0.2 + 0.05 * pay;
+        rewards[i] += 0.05 * pay;
         world.events.push({ tick: world.tick, type: "interact", npcId: npc.id, amount: pay });
       } else {
         rewards[i] -= 0.02;
@@ -177,7 +178,7 @@ export function stepWorld(world: World, actions: readonly number[]): void {
     const npc = world.npcs[i]!;
     if (npc.alive && npc.health <= 0) {
       npc.alive = false;
-      rewards[i] -= 2;
+      rewards[i] -= 10;
       world.events.push({ tick: world.tick, type: "death", npcId: npc.id });
     }
   }

@@ -8,7 +8,7 @@ import numpy as np
 from xgboost import Booster, DMatrix, XGBClassifier
 
 from label import load_data
-from rule_policy import rule_action
+from rule_policy import rule_action, CLOSE_DISTANCE
 from sim_env import SimEnv
 
 
@@ -62,45 +62,85 @@ def model_actions(booster: Booster, rows: np.ndarray, action_count: int) -> np.n
     return np.argmax(probabilities, axis=1)
 
 
-def evaluate_policy(
-    booster: Booster | None,
-    action_count: int,
-    episodes: int,
-    max_ticks: int,
-    npc_count: int,
-    seed: int,
-) -> dict[str, Any]:
+def always_interact_actions(rows, feature_names, interact_id):
+    """Exploit detector: interact when in range, otherwise walk toward the player."""
+    distance = list(feature_names).index("player_distance")
+    return [interact_id if row[distance] <= CLOSE_DISTANCE else 0 for row in rows]
+
+
+def _summary(values):
+    if not values:
+        return {"mean": float("nan"), "std": float("nan"), "sem": float("nan"), "n": 0}
+    std = float(np.std(values, ddof=1)) if len(values) > 1 else 0.0
+    return {"mean": float(np.mean(values)), "std": std, "sem": std / float(np.sqrt(len(values))), "n": len(values)}
+
+
+def evaluate_policy(booster, action_count, episodes, max_ticks, npc_count, seed, baseline="rule"):
     config = {"npcCount": npc_count, "maxTicks": max_ticks}
-    returns: list[float] = []
+    returns, hostile_flags, deaths = [], [], 0
     action_counts = np.zeros(action_count, dtype=np.int64)
     with SimEnv(seed=seed, config=config) as env:
+        interact_id = list(env.actions).index("interact")
         for episode in range(episodes):
-            env.reset(seed=seed + episode, config=config, player_hostile=episode % 2 == 0)
-            totals: np.ndarray | None = None
+            hostile = episode % 2 == 0
+            env.reset(seed=seed + episode, config=config, player_hostile=hostile)
+            totals = None
             while True:
                 rows = np.asarray(env.observe(), dtype=np.float32)
-                if booster is None:
-                    actions = [rule_action(dict(zip(env.features, row))) for row in rows]
-                else:
+                if booster is not None:
                     actions = model_actions(booster, rows, action_count).tolist()
+                elif baseline == "always_interact":
+                    actions = always_interact_actions(rows, env.features, interact_id)
+                else:
+                    actions = [rule_action(dict(zip(env.features, row))) for row in rows]
                 action_counts += np.bincount(actions, minlength=action_count)
                 result = env.step(actions)
+                deaths += sum(1 for e in result["events"] if e["type"] == "death")
                 rewards = np.asarray(result["rewards"], dtype=np.float32)
-                if totals is None:
-                    totals = np.zeros(len(rewards), dtype=np.float32)
-                totals += rewards
+                totals = rewards if totals is None else totals + rewards
                 if result["finished"]:
                     break
             returns.append(float(np.mean(totals)))
-    mean = float(np.mean(returns))
-    std = float(np.std(returns, ddof=1)) if len(returns) > 1 else 0.0
+            hostile_flags.append(hostile)
+    overall = _summary(returns)
     return {
-        "mean": mean,
-        "std": std,
-        "sem": std / np.sqrt(len(returns)),
-        "episodes": len(returns),
-        "actions": action_counts,
+        "mean": overall["mean"], "std": overall["std"], "sem": overall["sem"],
+        "episodes": len(returns), "actions": action_counts,
+        "hostile": _summary([r for r, h in zip(returns, hostile_flags) if h]),
+        "peaceful": _summary([r for r, h in zip(returns, hostile_flags) if not h]),
+        "deaths": deaths, "worst": float(min(returns)), "returns": returns,
     }
+
+def evaluate_all(booster, action_count, episodes, max_ticks, npc_count, seed):
+    args = (action_count, episodes, max_ticks, npc_count, seed)
+    return {
+        "rule baseline": evaluate_policy(None, *args, baseline="rule"),
+        "always-interact": evaluate_policy(None, *args, baseline="always_interact"),
+        "xgboost policy": evaluate_policy(booster, *args),
+    }
+
+
+def print_report(results, action_names, eval_seed, episodes):
+    print(f"eval seeds {eval_seed}..{eval_seed + episodes - 1} ({episodes} episodes, same worlds for every policy)")
+    print(f"{'policy':16s} | {'overall':>15s} | {'hostile':>8s} | {'peaceful':>8s} | {'deaths':>6s} | {'worst':>6s}")
+    for name, s in results.items():
+        print(f"{name:16s} | {s['mean']:+7.3f} ±{s['sem']:6.3f} | {s['hostile']['mean']:+8.2f} "
+              f"| {s['peaceful']['mean']:+8.2f} | {s['deaths']:6d} | {s['worst']:+6.2f}")
+    for name, s in results.items():
+        mix = " ".join(f"{a}={c}" for a, c in zip(action_names, s["actions"]))
+        print(f"  actions {name:16s} {mix}")
+
+    model, rule = results["xgboost policy"], results["rule baseline"]
+    diff = np.asarray(model["returns"]) - np.asarray(rule["returns"])
+    paired_sem = float(np.std(diff, ddof=1) / np.sqrt(len(diff)))
+    gap = float(np.mean(diff))
+    print(f"model - rule (paired by episode): {gap:+.3f} ± {paired_sem:.3f} SEM ({gap / paired_sem:+.1f} SEMs; |z| >= 2 is meaningful)")
+
+    exploit = results["always-interact"]
+    if exploit["hostile"]["mean"] > rule["hostile"]["mean"]:
+        print("WARNING: always-interact beats the rule against a hostile player: reward still pays for standing next to danger.")
+    if exploit["mean"] > model["mean"]:
+        print("WARNING: always-interact beats the model overall: the model has not learned beyond a trivial policy.")
 
 
 def main() -> None:
@@ -117,19 +157,9 @@ def main() -> None:
     data = load_data(args.data)
     booster, accuracy = train_model(data, args.train_seed, args.model)
     action_count = len(data["action_names"])
-    baseline = evaluate_policy(None, action_count, args.episodes, args.max_ticks, args.npc_count, args.eval_seed)
-    trained = evaluate_policy(booster, action_count, args.episodes, args.max_ticks, args.npc_count, args.eval_seed)
+    results = evaluate_all(booster, action_count, args.episodes, args.max_ticks, args.npc_count, args.eval_seed)
     print(f"holdout accuracy {accuracy:.3f} | saved {args.model}")
-    print(f"eval seeds {args.eval_seed}..{args.eval_seed + args.episodes - 1} ({args.episodes} episodes)")
-    for name, stats in (("rule baseline", baseline), ("xgboost policy", trained)):
-        mix = " ".join(
-            f"{action}={count}"
-            for action, count in zip(data["action_names"], stats["actions"])
-        )
-        print(
-            f"{name} | mean {stats['mean']:+.3f} ± std {stats['std']:.3f} "
-            f"| SEM {stats['sem']:.3f} | actions {mix}"
-        )
+    print_report(results, list(data["action_names"]), args.eval_seed, args.episodes)
 
 
 if __name__ == "__main__":

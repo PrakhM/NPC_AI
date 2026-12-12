@@ -6,7 +6,7 @@ from pathlib import Path
 from collect import collect
 from export_onnx import export
 from label import add_labels, load_data, save_labeled
-from train_xgb import evaluate_policy, train_model
+from train_xgb import evaluate_policy, train_model, evaluate_all, print_report
 
 
 def main() -> None:
@@ -37,24 +37,11 @@ def main() -> None:
 
     booster, accuracy = train_model(data, args.train_seed, model_path)
     action_count = len(data["action_names"])
-    baseline = evaluate_policy(
-        None, action_count, args.eval_episodes, args.max_ticks, args.npc_count, args.eval_seed
-    )
-    trained = evaluate_policy(
+    results = evaluate_all(
         booster, action_count, args.eval_episodes, args.max_ticks, args.npc_count, args.eval_seed
     )
     print(f"holdout accuracy {accuracy:.3f}")
-    print(f"eval seeds {args.eval_seed}..{args.eval_seed + args.eval_episodes - 1}")
-    for name, stats in (("rule baseline", baseline), ("xgboost policy", trained)):
-        mix = " ".join(
-            f"{action}={count}"
-            for action, count in zip(data["action_names"], stats["actions"])
-        )
-        print(
-            f"{name} | mean {stats['mean']:+.3f} ± std {stats['std']:.3f} "
-            f"| SEM {stats['sem']:.3f} | actions {mix}"
-        )
-
+    print_report(results, list(data["action_names"]), args.eval_seed, args.eval_episodes)
     max_error = export(model_path, labeled, onnx_path)
     if max_error > 0.05:
         raise SystemExit(f"ONNX output drifted from XGBoost by {max_error:.4f}")

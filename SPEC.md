@@ -106,6 +106,11 @@ There is no REINFORCE trainer in `ml/`. The supervised route is:
    probabilities to `ml/parity_fixture.json` and copies both files into `public/`.
 6. `run_pipeline.py` — runs all of the above in one command and takes the same seed flags.
 
+Reward function:
+damageTakenPenaly: 0.02,
+deathPenalty: 10,
+interactPay: 1,
+
 Python dependencies are in `ml/requirements.txt`. System Python is externally managed,
 so use a local virtualenv.
 
