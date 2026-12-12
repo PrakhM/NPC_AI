@@ -35,7 +35,7 @@ export interface SimConfig {
   interactRange: number;
   attackRange: number;
   attackDamage: number;
-  damageTakenPenaly: number;
+  damageTakenPenalty: number;
   deathPenalty: number;
   interactPay: number;
   maxTicks: number;
@@ -54,7 +54,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   interactRange: 6,
   attackRange: 5,
   attackDamage: 8,
-  damageTakenPenaly: 0.02,
+  damageTakenPenalty: 0.02,
   deathPenalty: 10,
   interactPay: 1,
   maxTicks: 500,

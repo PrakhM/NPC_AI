@@ -95,7 +95,7 @@ function stepPlayer(world: World, rewards: number[]): void {
     const damage = config.attackDamage * rng.float(0.3, 0.7);
     target.health = clamp(target.health - damage, 0, target.maxHealth);
     target.lastDamageTick = world.tick;
-    rewards[target.id] -= config.damageTakenPenaly * damage;
+    rewards[target.id] -= config.damageTakenPenalty * damage;
     world.events.push({
       tick: world.tick,
       type: "player-hit",
@@ -178,7 +178,7 @@ export function stepWorld(world: World, actions: readonly number[]): void {
     const npc = world.npcs[i]!;
     if (npc.alive && npc.health <= 0) {
       npc.alive = false;
-      rewards[i] -= 10;
+      rewards[i] -= config.deathPenalty;
       world.events.push({ tick: world.tick, type: "death", npcId: npc.id });
     }
   }

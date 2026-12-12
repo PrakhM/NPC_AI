@@ -107,7 +107,7 @@ There is no REINFORCE trainer in `ml/`. The supervised route is:
 6. `run_pipeline.py` — runs all of the above in one command and takes the same seed flags.
 
 Reward function:
-damageTakenPenaly: 0.02,
+damageTakenPenalty: 0.02,
 deathPenalty: 10,
 interactPay: 1,
 
