@@ -96,14 +96,27 @@ There is no REINFORCE trainer in `ml/`. The supervised route is:
    (`sum gamma^k * reward[t+k]`, horizon 5) labels the transition `1` when it exceeds the
    threshold (default 0), else `0`; writes `labeled.npz`.
 4. `train_xgb.py` — XGBClassifier over the 10 features + 4 one-hot actions (14 inputs),
-   episode-wise holdout, sim evaluation of pure baseline vs model policy, saves
-   `xgb_model.json`.
+   episode-wise holdout, saves `xgb_model.json`. Both policies are evaluated on the
+   **unseen** seeds `--eval-seed .. +--episodes - 1` (defaults 1000..1099, 100 episodes),
+   far from the collection seeds 0..39. Each mean is printed with std, SEM, and action mix.
 5. `export_onnx.py` — `onnxmltools.convert_xgboost` to `npc_policy.onnx` (opset 15),
    checked with `onnx.checker` and compared against the booster via `onnxruntime`.
-6. `run_pipeline.py` — runs all of the above in one command.
+   The converted model outputs `label` and `probabilities` `(N, 2)`; index `2*i + 1` is the
+   good-outcome probability. It also writes 500 deterministic sample rows plus expected
+   probabilities to `ml/parity_fixture.json` and copies both files into `public/`.
+6. `run_pipeline.py` — runs all of the above in one command and takes the same seed flags.
 
 Python dependencies are in `ml/requirements.txt`. System Python is externally managed,
 so use a local virtualenv.
+
+## Browser inference smoke test
+
+`src/main.ts` loads `public/npc_policy.onnx` with `onnxruntime-web`, runs the 500 fixture
+rows as one `[500, 14]` `Float32Array`, compares `probabilities[2*i + 1]` to the fixture,
+and prints the maximum difference. It then builds 4 candidate rows for one NPC (10
+features + each one-hot action), scores them in one batch, and prints the argmax action.
+The browser runtime fetches its WASM binary from its default CDN path, so this check
+needs network access; `npm run build` bundles the WASM asset into `dist/`.
 
 ## Commands
 

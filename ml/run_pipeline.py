@@ -13,7 +13,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run collection, labeling, training, and ONNX export.")
     directory = Path(__file__).resolve().parent
     parser.add_argument("--episodes", type=int, default=40)
-    parser.add_argument("--eval-episodes", type=int, default=20)
+    parser.add_argument("--eval-episodes", type=int, default=100)
+    parser.add_argument("--eval-seed", type=int, default=1000)
     parser.add_argument("--max-ticks", type=int, default=60)
     parser.add_argument("--npc-count", type=int, default=4)
     parser.add_argument("--seed", type=int, default=0)
@@ -36,11 +37,23 @@ def main() -> None:
 
     booster, accuracy = train_model(data, args.train_seed, model_path)
     action_count = len(data["action_names"])
-    baseline = evaluate_policy(None, action_count, args.eval_episodes, args.max_ticks, args.npc_count, args.seed)
-    trained = evaluate_policy(booster, action_count, args.eval_episodes, args.max_ticks, args.npc_count, args.seed)
+    baseline = evaluate_policy(
+        None, action_count, args.eval_episodes, args.max_ticks, args.npc_count, args.eval_seed
+    )
+    trained = evaluate_policy(
+        booster, action_count, args.eval_episodes, args.max_ticks, args.npc_count, args.eval_seed
+    )
     print(f"holdout accuracy {accuracy:.3f}")
-    print(f"rule baseline | mean return {baseline:+.3f}")
-    print(f"xgboost policy | mean return {trained:+.3f}")
+    print(f"eval seeds {args.eval_seed}..{args.eval_seed + args.eval_episodes - 1}")
+    for name, stats in (("rule baseline", baseline), ("xgboost policy", trained)):
+        mix = " ".join(
+            f"{action}={count}"
+            for action, count in zip(data["action_names"], stats["actions"])
+        )
+        print(
+            f"{name} | mean {stats['mean']:+.3f} ± std {stats['std']:.3f} "
+            f"| SEM {stats['sem']:.3f} | actions {mix}"
+        )
 
     max_error = export(model_path, labeled, onnx_path)
     if max_error > 0.05:

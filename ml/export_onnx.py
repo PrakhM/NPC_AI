@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 import numpy as np
@@ -11,11 +12,16 @@ from onnxmltools.convert.common.data_types import FloatTensorType
 from xgboost import Booster, DMatrix
 
 from label import load_data
+from train_xgb import build_matrix
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURE_ROWS = 500
 
 
 def export(model_path: Path, data_path: Path, output: Path) -> float:
     data = load_data(data_path)
-    feature_count = len(data["features"][0]) + len(data["action_names"])
+    matrix = build_matrix(data["features"], data["actions"], len(data["action_names"]))
+    feature_count = matrix.shape[1]
 
     booster = Booster()
     booster.load_model(str(model_path))
@@ -27,16 +33,34 @@ def export(model_path: Path, data_path: Path, output: Path) -> float:
     onnx.checker.check_model(onnx_model)
     onnx.save_model(onnx_model, str(output))
 
-    session = ort.InferenceSession(str(output), providers=["CPUExecutionProvider"])
-    sample = np.zeros((4, feature_count), dtype=np.float32)
-    sample[:, 4] = np.linspace(0, 1, len(sample))
-    predicted = np.asarray(session.run(None, {"input": sample})[0]).reshape(-1)
-    expected = booster.predict(DMatrix(sample))
-    max_error = float(np.max(np.abs(predicted - expected)))
+    public_dir = ROOT / "public"
+    public_dir.mkdir(exist_ok=True)
+    onnx.save_model(onnx_model, str(public_dir / output.name))
 
+    session = ort.InferenceSession(str(output), providers=["CPUExecutionProvider"])
+    rng = np.random.default_rng(0)
+    indices = rng.choice(len(matrix), size=min(FIXTURE_ROWS, len(matrix)), replace=False)
+    sample = matrix[indices].astype(np.float32)
+    expected = booster.predict(DMatrix(sample)).astype(np.float32)
+    probabilities = np.asarray(
+        session.run(["probabilities"], {"input": sample})[0], dtype=np.float32
+    )
+    max_error = float(np.max(np.abs(probabilities[:, 1] - expected)))
     if max_error > 0.05:
         raise RuntimeError(f"ONNX output drifted from XGBoost by {max_error:.4f}")
-    print(f"exported {output} | input width {feature_count} | max abs error {max_error:.2e}")
+
+    fixture = {
+        "input_width": feature_count,
+        "rows": sample.tolist(),
+        "probabilities": np.column_stack([1.0 - expected, expected]).tolist(),
+    }
+    for target in (Path(__file__).with_name("parity_fixture.json"), public_dir / "parity_fixture.json"):
+        target.write_text(json.dumps(fixture))
+
+    print(
+        f"exported {output} | input width {feature_count} | fixture {len(sample)} rows "
+        f"| max abs error {max_error:.2e}"
+    )
     return max_error
 
 

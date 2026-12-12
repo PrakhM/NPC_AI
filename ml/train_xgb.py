@@ -69,9 +69,10 @@ def evaluate_policy(
     max_ticks: int,
     npc_count: int,
     seed: int,
-) -> float:
+) -> dict[str, Any]:
     config = {"npcCount": npc_count, "maxTicks": max_ticks}
     returns: list[float] = []
+    action_counts = np.zeros(action_count, dtype=np.int64)
     with SimEnv(seed=seed, config=config) as env:
         for episode in range(episodes):
             env.reset(seed=seed + episode, config=config, player_hostile=episode % 2 == 0)
@@ -82,6 +83,7 @@ def evaluate_policy(
                     actions = [rule_action(dict(zip(env.features, row))) for row in rows]
                 else:
                     actions = model_actions(booster, rows, action_count).tolist()
+                action_counts += np.bincount(actions, minlength=action_count)
                 result = env.step(actions)
                 rewards = np.asarray(result["rewards"], dtype=np.float32)
                 if totals is None:
@@ -90,28 +92,44 @@ def evaluate_policy(
                 if result["finished"]:
                     break
             returns.append(float(np.mean(totals)))
-    return float(np.mean(returns))
+    mean = float(np.mean(returns))
+    std = float(np.std(returns, ddof=1)) if len(returns) > 1 else 0.0
+    return {
+        "mean": mean,
+        "std": std,
+        "sem": std / np.sqrt(len(returns)),
+        "episodes": len(returns),
+        "actions": action_counts,
+    }
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train XGBoost on outcome-labeled sim transitions.")
     parser.add_argument("--data", type=Path, default=Path(__file__).with_name("labeled.npz"))
     parser.add_argument("--model", type=Path, default=Path(__file__).with_name("xgb_model.json"))
-    parser.add_argument("--episodes", type=int, default=20)
+    parser.add_argument("--episodes", type=int, default=100)
     parser.add_argument("--max-ticks", type=int, default=60)
     parser.add_argument("--npc-count", type=int, default=4)
-    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--eval-seed", type=int, default=1000)
     parser.add_argument("--train-seed", type=int, default=1)
     args = parser.parse_args()
 
     data = load_data(args.data)
     booster, accuracy = train_model(data, args.train_seed, args.model)
     action_count = len(data["action_names"])
-    baseline = evaluate_policy(None, action_count, args.episodes, args.max_ticks, args.npc_count, args.seed)
-    trained = evaluate_policy(booster, action_count, args.episodes, args.max_ticks, args.npc_count, args.seed)
+    baseline = evaluate_policy(None, action_count, args.episodes, args.max_ticks, args.npc_count, args.eval_seed)
+    trained = evaluate_policy(booster, action_count, args.episodes, args.max_ticks, args.npc_count, args.eval_seed)
     print(f"holdout accuracy {accuracy:.3f} | saved {args.model}")
-    print(f"rule baseline | mean return {baseline:+.3f}")
-    print(f"xgboost policy | mean return {trained:+.3f}")
+    print(f"eval seeds {args.eval_seed}..{args.eval_seed + args.episodes - 1} ({args.episodes} episodes)")
+    for name, stats in (("rule baseline", baseline), ("xgboost policy", trained)):
+        mix = " ".join(
+            f"{action}={count}"
+            for action, count in zip(data["action_names"], stats["actions"])
+        )
+        print(
+            f"{name} | mean {stats['mean']:+.3f} ± std {stats['std']:.3f} "
+            f"| SEM {stats['sem']:.3f} | actions {mix}"
+        )
 
 
 if __name__ == "__main__":
