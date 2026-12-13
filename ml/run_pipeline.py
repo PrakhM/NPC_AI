@@ -8,6 +8,8 @@ from export_onnx import export
 from label import add_labels, load_data, save_labeled
 from train_xgb import evaluate_policy, train_model, evaluate_all, print_report
 
+import json
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run collection, labeling, training, and ONNX export.")
@@ -42,6 +44,10 @@ def main() -> None:
     )
     print(f"holdout accuracy {accuracy:.3f}")
     print_report(results, list(data["action_names"]), args.eval_seed, args.eval_episodes)
+    json.dump(
+        {"seed": args.eval_seed, "returns": {name: s["returns"] for name, s in results.items()}},
+        open(Path(__file__).resolve().parent.parent / "public" / "python_returns.json", "w"),
+    )
     max_error = export(model_path, labeled, onnx_path)
     if max_error > 0.05:
         raise SystemExit(f"ONNX output drifted from XGBoost by {max_error:.4f}")
