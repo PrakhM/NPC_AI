@@ -14,8 +14,8 @@ import json
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run collection, labeling, training, and ONNX export.")
     directory = Path(__file__).resolve().parent
-    parser.add_argument("--episodes", type=int, default=40)
-    parser.add_argument("--eval-episodes", type=int, default=100)
+    parser.add_argument("--episodes", type=int, default=300)
+    parser.add_argument("--eval-episodes", type=int, default=200)
     parser.add_argument("--eval-seed", type=int, default=1000)
     parser.add_argument("--max-ticks", type=int, default=60)
     parser.add_argument("--npc-count", type=int, default=4)
@@ -49,7 +49,7 @@ def main() -> None:
         open(Path(__file__).resolve().parent.parent / "public" / "python_returns.json", "w"),
     )
     max_error = export(model_path, labeled, onnx_path)
-    if max_error > 0.05:
+    if max_error > 0.005:
         raise SystemExit(f"ONNX output drifted from XGBoost by {max_error:.4f}")
 
 
