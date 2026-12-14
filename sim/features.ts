@@ -7,11 +7,12 @@ export const FEATURE_NAMES = [
   "aggression",
   "trust_in_player",
   "player_distance",
-  "player_hostile",
   "nearest_npc_distance",
   "nearby_npc_count",
   "recently_damaged",
   "tick_phase",
+  "hit_memory",
+  "witness_memory",
 ] as const;
 
 export const FEATURE_COUNT = FEATURE_NAMES.length;
@@ -20,6 +21,7 @@ export type FeatureVector = number[];
 
 const DAMAGE_MEMORY_TICKS = 5;
 const TICK_PHASE_PERIOD = 100;
+const MEMORY_CAP = 5; // memory values above this count as fully alarmed
 
 export function observe(world: World, npcId: number): FeatureVector {
   const npc = world.npcs[npcId];
@@ -45,11 +47,12 @@ export function observe(world: World, npcId: number): FeatureVector {
     clamp01(npc.aggression),
     clamp01(npc.trustInPlayer),
     clamp01(playerDistance),
-    player.hostile ? 1 : 0,
     clamp01(nearestNpcDistance),
     clamp01(nearbyNpcCount / Math.max(1, config.npcCount - 1)),
     recentDamage >= 0 && recentDamage <= DAMAGE_MEMORY_TICKS ? 1 : 0,
     (world.tick % TICK_PHASE_PERIOD) / TICK_PHASE_PERIOD,
+    clamp01(npc.hitMemory / MEMORY_CAP),
+    clamp01(npc.witnessMemory / MEMORY_CAP),
   ];
 }
 

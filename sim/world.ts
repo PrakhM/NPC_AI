@@ -39,6 +39,8 @@ export function createWorld(options: Partial<SimConfig> = {}): World {
       trustInPlayer: rng.next(),
       alive: true,
       lastDamageTick: -1000,
+      hitMemory: 0,
+      witnessMemory: 0,
     });
   }
 
@@ -96,6 +98,13 @@ function stepPlayer(world: World, rewards: number[]): void {
     target.health = clamp(target.health - damage, 0, target.maxHealth);
     target.lastDamageTick = world.tick;
     rewards[target.id] -= config.damageTakenPenalty * damage;
+    target.hitMemory += 1;
+    for (const other of world.npcs) {
+      if (other.id === target.id || !other.alive) continue;
+      if (manhattan(other.x, other.y, target.x, target.y) <= config.perceptionRadius) {
+        other.witnessMemory += 1; // witnessed: it only knows what it saw
+      }
+    }
     world.events.push({
       tick: world.tick,
       type: "player-hit",
@@ -120,6 +129,11 @@ export function stepWorld(world: World, actions: readonly number[]): void {
   if (world.finished) {
     world.lastRewards = rewards;
     return;
+  }
+
+  for (const npc of world.npcs) {
+    npc.hitMemory *= world.config.memoryRetention; // forgetting: older crimes fade
+    npc.witnessMemory *= world.config.memoryRetention;
   }
 
   stepPlayer(world, rewards);

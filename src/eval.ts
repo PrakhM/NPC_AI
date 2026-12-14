@@ -13,7 +13,9 @@ export type Policy = (world: World) => Action[] | Promise<Action[]>;
 
 const CLOSE_DISTANCE = 0.03; // same as ml/rule_policy.py
 const col = (name: string) => (FEATURE_NAMES as readonly string[]).indexOf(name);
-const HOSTILE = col("player_hostile");
+const HIT_MEMORY = col("hit_memory");
+const WITNESS_MEMORY = col("witness_memory");
+const THREAT_MEMORY = 0.1;
 const DISTANCE = col("player_distance");
 const HEALTH = col("health");
 const AGGRESSION = col("aggression");
@@ -23,9 +25,9 @@ const TRUST = col("trust_in_player");
 export const rulePolicy: Policy = (world) =>
   world.npcs.map((npc) => {
     const f = observe(world, npc.id);
-    const hostile = f[HOSTILE]! > 0.5;
+    const threat = f[HIT_MEMORY]! > THREAT_MEMORY || f[WITNESS_MEMORY]! > THREAT_MEMORY;
     const close = f[DISTANCE]! <= CLOSE_DISTANCE;
-    if (hostile) return close && (f[HEALTH]! > 0.4 || f[AGGRESSION]! > 0.6) ? 3 : 1;
+    if (threat) return close && (f[HEALTH]! > 0.4 || f[AGGRESSION]! > 0.6) ? 3 : 1;
     return close && f[TRUST]! > 0.5 ? 2 : 0;
   });
 

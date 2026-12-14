@@ -20,6 +20,8 @@ export interface NPC extends Vec2 {
   trustInPlayer: number;
   alive: boolean;
   lastDamageTick: number;
+  hitMemory: number; // decaying memory of being hit by the player (+1 per hit)
+  witnessMemory: number; // decaying memory of seeing the player hit someone else (+1 per hit seen)
 }
 
 export interface SimConfig {
@@ -32,6 +34,7 @@ export interface SimConfig {
   moveSpeed: number;
   playerSpeed: number;
   perceptionRadius: number;
+  memoryRetention: number; // fraction of crime memory kept each tick (0.9 keeps 90%)
   interactRange: number;
   attackRange: number;
   attackDamage: number;
@@ -51,6 +54,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   moveSpeed: 2,
   playerSpeed: 2,
   perceptionRadius: 30,
+  memoryRetention: 0.9,
   interactRange: 6,
   attackRange: 5,
   attackDamage: 8,

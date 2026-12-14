@@ -46,7 +46,7 @@ function checkGrid(): void {
 }
 
 assert.deepEqual(ACTION_NAMES, ["move_toward", "move_away", "interact", "attack"]);
-assert.equal(FEATURE_NAMES.length, 10);
+assert.equal(FEATURE_NAMES.length, 11);
 assert.deepEqual(run(7, 5), run(7, 5));
 assert.notDeepEqual(run(7, 5), run(8, 5));
 checkGrid();
@@ -66,3 +66,11 @@ for (const file of readdirSync(simDir)) {
 console.log(
   `sim checks passed (${ACTION_COUNT} actions, ${FEATURE_COUNT} features, 4-direction grid, deterministic)`,
 );
+
+{
+  // forgetting: with a peaceful player, memory shrinks by exactly memoryRetention per tick
+  const world = createWorld({ seed: 1, npcCount: 2 });
+  world.npcs[0]!.hitMemory = 1;
+  stepWorld(world, [0, 0]);
+  assert.ok(Math.abs(world.npcs[0]!.hitMemory - world.config.memoryRetention) < 1e-12);
+}

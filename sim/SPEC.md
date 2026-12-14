@@ -56,9 +56,10 @@ Core API: `createWorld(config?)`, `stepWorld(world, actions)`,
 `-0.05 * damage`; death costs `-2`. An episode ends when the player dies, all NPCs
 die, or `maxTicks` is reached.
 
-## Feature list (v1, 10 features, all in `[0, 1]`)
+## Feature list (v1, 11 features, all in `[0, 1]`)
 
-`observe(world, npcId)` returns, in this exact order:
+`observe(world, npcId)` returns, in this exact order. NPCs cannot observe the
+player's `hostile` flag; they only act on crimes they still remember:
 
 | # | Name | Definition | Normalization |
 |---|------|------------|---------------|
@@ -67,11 +68,18 @@ die, or `maxTicks` is reached.
 | 2 | `aggression` | NPC aggression trait | already `0..1` |
 | 3 | `trust_in_player` | NPC trust toward player | already `0..1` |
 | 4 | `player_distance` | Manhattan distance to player | `/ (width + height)` |
-| 5 | `player_hostile` | Player hostile flag | `0` or `1` |
-| 6 | `nearest_npc_distance` | Manhattan distance to nearest other living NPC (`1` if none) | `/ (width + height)` |
-| 7 | `nearby_npc_count` | Living NPCs within `perceptionRadius` | `/ max(1, npcCount - 1)` |
-| 8 | `recently_damaged` | NPC damaged in last 5 ticks | `0` or `1` |
-| 9 | `tick_phase` | Cyclic time signal | `(tick % 100) / 100` |
+| 5 | `nearest_npc_distance` | Manhattan distance to nearest other living NPC (`1` if none) | `/ (width + height)` |
+| 6 | `nearby_npc_count` | Living NPCs within `perceptionRadius` | `/ max(1, npcCount - 1)` |
+| 7 | `recently_damaged` | NPC damaged in last 5 ticks | `0` or `1` |
+| 8 | `tick_phase` | Cyclic time signal | `(tick % 100) / 100` |
+| 9 | `hit_memory` | Decaying memory of being hit by the player (`+1` per hit) | `/ 5`, clamped to `[0, 1]` |
+| 10 | `witness_memory` | Decaying memory of hits on other NPCs seen within `perceptionRadius` (`+1` per hit seen) | `/ 5`, clamped to `[0, 1]` |
+
+A crime adds `1` to the relevant memory, and at the start of every tick both
+memories are multiplied by `memoryRetention` (default `0.9`): the fraction of
+memory kept each tick, not the fraction lost. Decay runs before the player acts,
+so a fresh hit is at full strength when next observed. One value therefore
+encodes both how many crimes were remembered and how recent they were.
 
 Names are exported as `FEATURE_NAMES` and `ACTION_NAMES`; the Python side reads
 them from the bridge's `meta` command so the two sides cannot drift.
@@ -95,7 +103,7 @@ There is no REINFORCE trainer in `ml/`. The supervised route is:
 3. `label.py` — for each `(episode, agent)`, the N-step discounted return
    (`sum gamma^k * reward[t+k]`, horizon 5) labels the transition `1` when it exceeds the
    threshold (default 0), else `0`; writes `labeled.npz`.
-4. `train_xgb.py` — XGBClassifier over the 10 features + 4 one-hot actions (14 inputs),
+4. `train_xgb.py` — XGBClassifier over the 11 features + 4 one-hot actions (15 inputs),
    episode-wise holdout, saves `xgb_model.json`. Both policies are evaluated on the
    **unseen** seeds `--eval-seed .. +--episodes - 1` (defaults 1000..1099, 100 episodes),
    far from the collection seeds 0..39. Each mean is printed with std, SEM, and action mix.
@@ -112,8 +120,8 @@ so use a local virtualenv.
 ## Browser inference smoke test
 
 `src/main.ts` loads `public/npc_policy.onnx` with `onnxruntime-web`, runs the 500 fixture
-rows as one `[500, 14]` `Float32Array`, compares `probabilities[2*i + 1]` to the fixture,
-and prints the maximum difference. It then builds 4 candidate rows for one NPC (10
+rows as one `[500, 15]` `Float32Array`, compares `probabilities[2*i + 1]` to the fixture,
+and prints the maximum difference. It then builds 4 candidate rows for one NPC (11
 features + each one-hot action), scores them in one batch, and prints the argmax action.
 The browser runtime fetches its WASM binary from its default CDN path, so this check
 needs network access; `npm run build` bundles the WASM asset into `dist/`.
