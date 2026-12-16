@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Mapping
 
-CLOSE_DISTANCE = 0.03
+CLOSE_DISTANCE = 0.05
 THREAT_MEMORY = 0.1  # memory features are scaled by 5; 0.1 is about half a hit's worth left
 
 

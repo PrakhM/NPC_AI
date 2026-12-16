@@ -75,15 +75,17 @@ def _summary(values):
     return {"mean": float(np.mean(values)), "std": std, "sem": std / float(np.sqrt(len(values))), "n": len(values)}
 
 
+SCENARIOS = ["peaceful", "hostile", "turns_hostile", "calms_down", "burst"]
+
+
 def evaluate_policy(booster, action_count, episodes, max_ticks, npc_count, seed, baseline="rule"):
-    config = {"npcCount": npc_count, "maxTicks": max_ticks}
-    returns, hostile_flags, deaths = [], [], 0
+    config = {"npcCount": npc_count, "maxTicks": max_ticks, "hostility": "scheduled"}
+    returns, scenarios, deaths = [], [], 0
     action_counts = np.zeros(action_count, dtype=np.int64)
     with SimEnv(seed=seed, config=config) as env:
         interact_id = list(env.actions).index("interact")
         for episode in range(episodes):
-            hostile = episode % 2 == 0
-            env.reset(seed=seed + episode, config=config, player_hostile=hostile)
+            state = env.reset(seed=seed + episode, config=config)
             totals = None
             while True:
                 rows = np.asarray(env.observe(), dtype=np.float32)
@@ -101,13 +103,12 @@ def evaluate_policy(booster, action_count, episodes, max_ticks, npc_count, seed,
                 if result["finished"]:
                     break
             returns.append(float(np.mean(totals)))
-            hostile_flags.append(hostile)
+            scenarios.append(state["scenario"])
     overall = _summary(returns)
     return {
         "mean": overall["mean"], "std": overall["std"], "sem": overall["sem"],
         "episodes": len(returns), "actions": action_counts,
-        "hostile": _summary([r for r, h in zip(returns, hostile_flags) if h]),
-        "peaceful": _summary([r for r, h in zip(returns, hostile_flags) if not h]),
+        "scenarios": {s: _summary([r for r, k in zip(returns, scenarios) if k == s]) for s in SCENARIOS},
         "deaths": deaths, "worst": float(min(returns)), "returns": returns,
     }
 
@@ -122,10 +123,12 @@ def evaluate_all(booster, action_count, episodes, max_ticks, npc_count, seed):
 
 def print_report(results, action_names, eval_seed, episodes):
     print(f"eval seeds {eval_seed}..{eval_seed + episodes - 1} ({episodes} episodes, same worlds for every policy)")
-    print(f"{'policy':16s} | {'overall':>15s} | {'hostile':>8s} | {'peaceful':>8s} | {'deaths':>6s} | {'worst':>6s}")
+    short = {"peaceful": "peace", "hostile": "host", "turns_hostile": "turns", "calms_down": "calms", "burst": "burst"}
+    print(f"{'policy':16s} | {'overall':>15s} | " + " | ".join(f"{short[k]:>6s}" for k in SCENARIOS) + f" | {'deaths':>6s} | {'worst':>6s}")
     for name, s in results.items():
-        print(f"{name:16s} | {s['mean']:+7.3f} ±{s['sem']:6.3f} | {s['hostile']['mean']:+8.2f} "
-              f"| {s['peaceful']['mean']:+8.2f} | {s['deaths']:6d} | {s['worst']:+6.2f}")
+        cols = " | ".join(f"{s['scenarios'][k]['mean']:+6.2f}" for k in SCENARIOS)
+        print(f"{name:16s} | {s['mean']:+7.3f} ±{s['sem']:6.3f} | {cols} | {s['deaths']:6d} | {s['worst']:+6.2f}")
+    print("  episodes per scenario: " + ", ".join(f"{k}={results['rule baseline']['scenarios'][k]['n']}" for k in SCENARIOS))
     for name, s in results.items():
         mix = " ".join(f"{a}={c}" for a, c in zip(action_names, s["actions"]))
         print(f"  actions {name:16s} {mix}")
@@ -137,8 +140,8 @@ def print_report(results, action_names, eval_seed, episodes):
     print(f"model - rule (paired by episode): {gap:+.3f} ± {paired_sem:.3f} SEM ({gap / paired_sem:+.1f} SEMs; |z| >= 2 is meaningful)")
 
     exploit = results["always-interact"]
-    if exploit["hostile"]["mean"] > rule["hostile"]["mean"]:
-        print("WARNING: always-interact beats the rule against a hostile player: reward still pays for standing next to danger.")
+    if exploit["scenarios"]["hostile"]["mean"] > rule["scenarios"]["hostile"]["mean"]:
+        print("WARNING: always-interact beats the rule when the player is always hostile: reward still pays for standing next to danger.")
     if exploit["mean"] > model["mean"]:
         print("WARNING: always-interact beats the model overall: the model has not learned beyond a trivial policy.")
 

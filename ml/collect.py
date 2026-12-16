@@ -17,7 +17,7 @@ def collect(
     epsilon: float,
     output: Path,
 ) -> float:
-    config = {"npcCount": npc_count, "maxTicks": max_ticks}
+    config = {"npcCount": npc_count, "maxTicks": max_ticks, "hostility": "scheduled"}
     rng = np.random.default_rng(seed)
     feature_rows: list[np.ndarray] = []
     action_rows: list[int] = []
@@ -29,7 +29,7 @@ def collect(
 
     with SimEnv(seed=seed, config=config) as env:
         for episode in range(episodes):
-            env.reset(seed=seed + episode, config=config, player_hostile=episode % 2 == 0)
+            env.reset(seed=seed + episode, config=config)
             totals: np.ndarray | None = None
             while True:
                 observations = np.asarray(env.observe(), dtype=np.float32)
