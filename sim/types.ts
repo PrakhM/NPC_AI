@@ -33,7 +33,8 @@ export interface SimConfig {
   maxHealth: number;
   moveSpeed: number;
   playerSpeed: number;
-  perceptionRadius: number;
+  perceptionRadius: number; // how far an NPC sees (the player and crimes)
+  hostility: "manual" | "scheduled"; // scheduled: the world picks a hostility plan from the seed
   memoryRetention: number; // fraction of crime memory kept each tick (0.9 keeps 90%)
   interactRange: number;
   attackRange: number;
@@ -46,21 +47,22 @@ export interface SimConfig {
 
 export const DEFAULT_CONFIG: SimConfig = {
   seed: 1,
-  width: 100,
-  height: 100,
+  width: 60,
+  height: 60,
   npcCount: 4,
   maxMoney: 100,
   maxHealth: 100,
   moveSpeed: 2,
   playerSpeed: 2,
   perceptionRadius: 30,
+  hostility: "manual",
   memoryRetention: 0.9,
   interactRange: 6,
   attackRange: 5,
   attackDamage: 8,
   damageTakenPenalty: 0.02,
   deathPenalty: 10,
-  interactPay: 1,
+  interactPay: 1.3,
   maxTicks: 500,
 };
 
@@ -89,4 +91,7 @@ export interface World {
   npcs: NPC[];
   events: SimEvent[];
   lastRewards: number[];
+  scenario: string; // name of the hostility plan ("manual" when not scheduled)
+  hostileFrom: number; // player is hostile on ticks in [hostileFrom, hostileUntil)
+  hostileUntil: number;
 }

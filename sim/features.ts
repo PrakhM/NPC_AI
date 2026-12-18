@@ -1,4 +1,4 @@
-import { clamp01, manhattan } from "./math.js";
+import { canSee, clamp01, manhattan } from "./math.js";
 import type { World } from "./types.js";
 
 export const FEATURE_NAMES = [
@@ -7,6 +7,7 @@ export const FEATURE_NAMES = [
   "aggression",
   "trust_in_player",
   "player_distance",
+  "player_visible",
   "nearest_npc_distance",
   "nearby_npc_count",
   "recently_damaged",
@@ -29,7 +30,9 @@ export function observe(world: World, npcId: number): FeatureVector {
 
   const { config, player } = world;
   const gridDiagonal = config.width + config.height;
-  const playerDistance = manhattan(npc.x, npc.y, player.x, player.y) / gridDiagonal;
+  const visible = canSee(npc.x, npc.y, player.x, player.y, config.perceptionRadius);
+  // out of sight the NPC does not know where the player is: distance reads as maximum
+  const playerDistance = visible ? manhattan(npc.x, npc.y, player.x, player.y) / gridDiagonal : 1;
 
   let nearestNpcDistance = 1;
   let nearbyNpcCount = 0;
@@ -37,7 +40,7 @@ export function observe(world: World, npcId: number): FeatureVector {
     if (other.id === npcId || !other.alive) continue;
     const d = manhattan(npc.x, npc.y, other.x, other.y);
     nearestNpcDistance = Math.min(nearestNpcDistance, d / gridDiagonal);
-    if (d <= config.perceptionRadius) nearbyNpcCount += 1;
+    if (canSee(npc.x, npc.y, other.x, other.y, config.perceptionRadius)) nearbyNpcCount += 1;
   }
 
   const recentDamage = world.tick - npc.lastDamageTick;
@@ -47,6 +50,7 @@ export function observe(world: World, npcId: number): FeatureVector {
     clamp01(npc.aggression),
     clamp01(npc.trustInPlayer),
     clamp01(playerDistance),
+    visible ? 1 : 0,
     clamp01(nearestNpcDistance),
     clamp01(nearbyNpcCount / Math.max(1, config.npcCount - 1)),
     recentDamage >= 0 && recentDamage <= DAMAGE_MEMORY_TICKS ? 1 : 0,

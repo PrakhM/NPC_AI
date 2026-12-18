@@ -3,7 +3,6 @@ import {
   FEATURE_NAMES,
   createWorld,
   observe,
-  setPlayerHostile,
   stepWorld,
   type Action,
   type World,
@@ -11,7 +10,7 @@ import {
 
 export type Policy = (world: World) => Action[] | Promise<Action[]>;
 
-const CLOSE_DISTANCE = 0.03; // same as ml/rule_policy.py
+const CLOSE_DISTANCE = 0.05; // same as ml/rule_policy.py (interact range 6 / (width + height) 120)
 const col = (name: string) => (FEATURE_NAMES as readonly string[]).indexOf(name);
 const HIT_MEMORY = col("hit_memory");
 const WITNESS_MEMORY = col("witness_memory");
@@ -39,6 +38,7 @@ export interface RunStats {
   returns: number[]; // per episode: mean over NPCs of summed reward
   actionCounts: number[];
   deaths: number;
+  scenarios: string[]; // hostility scenario of each episode
 }
 
 /** Same protocol as ml/train_xgb.py evaluate_policy: seed+episode worlds, hostile player on even episodes. */
@@ -50,9 +50,10 @@ export async function runEpisodes(
   const returns: number[] = [];
   const actionCounts: number[] = new Array<number>(ACTION_COUNT).fill(0);
   let deaths = 0;
+  const scenarios: string[] = [];
   for (let ep = 0; ep < episodes; ep += 1) {
-    const world = createWorld({ seed: seed + ep, npcCount, maxTicks });
-    setPlayerHostile(world, ep % 2 === 0);
+    const world = createWorld({ seed: seed + ep, npcCount, maxTicks, hostility: "scheduled" });
+    scenarios.push(world.scenario);
     const totals: number[] = new Array<number>(npcCount).fill(0);
     while (!world.finished) {
       const actions = await policy(world);
@@ -67,7 +68,7 @@ export async function runEpisodes(
       await new Promise((resolve) => setTimeout(resolve)); // let the page repaint
     }
   }
-  return { returns, actionCounts, deaths };
+  return { returns, actionCounts, deaths, scenarios };
 }
 
 export function summarize(name: string, s: RunStats): string {

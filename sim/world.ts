@@ -7,6 +7,7 @@ import {
   type Action,
 } from "./actions.js";
 import {
+  canSee,
   clamp,
   clamp01,
   DIRECTIONS,
@@ -59,7 +60,26 @@ export function createWorld(options: Partial<SimConfig> = {}): World {
     npcs,
     events: [],
     lastRewards: new Array<number>(config.npcCount).fill(0),
+    ...hostilityPlan(config),
   };
+}
+
+export const SCENARIOS = ["peaceful", "hostile", "turns_hostile", "calms_down", "burst"] as const;
+
+/** Mixed hostility inside one episode, chosen from the seed with its own RNG stream. */
+function hostilityPlan(config: SimConfig): { scenario: string; hostileFrom: number; hostileUntil: number } {
+  if (config.hostility !== "scheduled") return { scenario: "manual", hostileFrom: 0, hostileUntil: 0 };
+  const plan = new RNG(config.seed + 100003); // separate stream: never disturbs the world's own randomness
+  const end = config.maxTicks;
+  const lo = Math.floor(end / 6);
+  const hi = Math.floor((2 * end) / 3);
+  const scenario = SCENARIOS[plan.int(0, SCENARIOS.length)]!;
+  if (scenario === "peaceful") return { scenario, hostileFrom: 0, hostileUntil: 0 };
+  if (scenario === "hostile") return { scenario, hostileFrom: 0, hostileUntil: end + 1 };
+  if (scenario === "turns_hostile") return { scenario, hostileFrom: plan.int(lo, hi + 1), hostileUntil: end + 1 };
+  if (scenario === "calms_down") return { scenario, hostileFrom: 0, hostileUntil: plan.int(lo, hi + 1) };
+  const hostileFrom = plan.int(lo, Math.floor(end / 2) + 1); // burst: hostile for a while, then calm again
+  return { scenario, hostileFrom, hostileUntil: hostileFrom + plan.int(Math.floor(end / 6), Math.floor(end / 3) + 1) };
 }
 
 export function setPlayerHostile(world: World, hostile: boolean): void {
@@ -101,7 +121,7 @@ function stepPlayer(world: World, rewards: number[]): void {
     target.hitMemory += 1;
     for (const other of world.npcs) {
       if (other.id === target.id || !other.alive) continue;
-      if (manhattan(other.x, other.y, target.x, target.y) <= config.perceptionRadius) {
+      if (canSee(other.x, other.y, target.x, target.y, config.perceptionRadius)) {
         other.witnessMemory += 1; // witnessed: it only knows what it saw
       }
     }
@@ -136,6 +156,9 @@ export function stepWorld(world: World, actions: readonly number[]): void {
     npc.witnessMemory *= world.config.memoryRetention;
   }
 
+  if (world.config.hostility === "scheduled") {
+    world.player.hostile = world.tick >= world.hostileFrom && world.tick < world.hostileUntil;
+  }
   stepPlayer(world, rewards);
   const { config, rng, player } = world;
   const gridDiagonal = config.width + config.height;
@@ -148,12 +171,17 @@ export function stepWorld(world: World, actions: readonly number[]): void {
     const closeness = 1 - clamp01(d / gridDiagonal);
 
     if (action === MOVE_TOWARD || action === MOVE_AWAY) {
-      const toward = directionToward(npc.x, npc.y, player.x, player.y, rng);
-      const direction = action === MOVE_AWAY ? opposite(toward) : toward;
-      moveEntity(npc, direction, config.moveSpeed, config);
-      const desirability = player.hostile ? -1 : 1;
-      const sign = action === MOVE_TOWARD ? 1 : -1;
-      rewards[i] += desirability * sign * 0.02 * closeness;
+      if (canSee(npc.x, npc.y, player.x, player.y, config.perceptionRadius)) {
+        const toward = directionToward(npc.x, npc.y, player.x, player.y, rng);
+        const direction = action === MOVE_AWAY ? opposite(toward) : toward;
+        moveEntity(npc, direction, config.moveSpeed, config);
+        const desirability = player.hostile ? -1 : 1;
+        const sign = action === MOVE_TOWARD ? 1 : -1;
+        rewards[i] += desirability * sign * 0.02 * closeness;
+      } else {
+        // blind: it cannot know where the player is, so it just wanders (no reward either way)
+        moveEntity(npc, rng.int(0, 4) as DirectionIndex, config.moveSpeed, config);
+      }
     } else if (action === INTERACT) {
       if (d <= config.interactRange) {
         const pay = config.interactPay * (0.5 + npc.trustInPlayer);

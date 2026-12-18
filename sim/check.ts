@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { readFileSync, readdirSync } from "node:fs";
 import { ACTION_COUNT, ACTION_NAMES, type Action } from "./actions.js";
-import { FEATURE_COUNT, FEATURE_NAMES, observeAll } from "./features.js";
+import { FEATURE_COUNT, FEATURE_NAMES, observe, observeAll } from "./features.js";
 import { snapshotWorld } from "./snapshot.js";
 import { createWorld, setPlayerHostile, stepWorld } from "./world.js";
 import type { Vec2, World } from "./types.js";
@@ -46,7 +46,7 @@ function checkGrid(): void {
 }
 
 assert.deepEqual(ACTION_NAMES, ["move_toward", "move_away", "interact", "attack"]);
-assert.equal(FEATURE_NAMES.length, 11);
+assert.equal(FEATURE_NAMES.length, 12);
 assert.deepEqual(run(7, 5), run(7, 5));
 assert.notDeepEqual(run(7, 5), run(8, 5));
 checkGrid();
@@ -73,4 +73,37 @@ console.log(
   world.npcs[0]!.hitMemory = 1;
   stepWorld(world, [0, 0]);
   assert.ok(Math.abs(world.npcs[0]!.hitMemory - world.config.memoryRetention) < 1e-12);
+}
+
+{
+  // vision: an NPC far from the player cannot see it, a close one can
+  const world = createWorld({ seed: 3, npcCount: 2 });
+  world.player.x = 30;
+  world.player.y = 30;
+  world.npcs[0]!.x = 32;
+  world.npcs[0]!.y = 30;
+  world.npcs[1]!.x = 0;
+  world.npcs[1]!.y = 0;
+  const visible = FEATURE_NAMES.indexOf("player_visible");
+  const distance = FEATURE_NAMES.indexOf("player_distance");
+  assert.equal(observe(world, 0)[visible], 1);
+  assert.equal(observe(world, 1)[visible], 0);
+  assert.equal(observe(world, 1)[distance], 1);
+}
+
+{
+  // scheduled hostility: deterministic per seed, follows its window, and all five scenarios occur
+  const seen = new Set<string>();
+  for (let seed = 0; seed < 200; seed += 1) {
+    const a = createWorld({ seed, maxTicks: 60, hostility: "scheduled" });
+    const b = createWorld({ seed, maxTicks: 60, hostility: "scheduled" });
+    assert.equal(a.scenario, b.scenario);
+    assert.equal(a.hostileFrom, b.hostileFrom);
+    seen.add(a.scenario);
+    for (let t = 0; t < 60 && !a.finished; t += 1) {
+      stepWorld(a, a.npcs.map(() => 0));
+      assert.equal(a.player.hostile, a.tick >= a.hostileFrom && a.tick < a.hostileUntil);
+    }
+  }
+  assert.equal(seen.size, 5);
 }

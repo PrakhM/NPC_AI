@@ -28,6 +28,11 @@ export function manhattan(ax: number, ay: number, bx: number, by: number): numbe
   return Math.abs(ax - bx) + Math.abs(ay - by);
 }
 
+/** The one sight rule: used for seeing the player and for witnessing crimes. */
+export function canSee(ax: number, ay: number, bx: number, by: number, radius: number): boolean {
+  return manhattan(ax, ay, bx, by) <= radius;
+}
+
 export function opposite(direction: DirectionIndex): DirectionIndex {
   return (direction ^ 1) as DirectionIndex;
 }
